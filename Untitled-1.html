@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Minimal 3D Box Generator</title>
+<style>
+  :root{
+    /* Default dimensions in px (auto-scaled from your inputs) */
+    --W: 200px;  /* width  (X) */
+    --H: 120px;  /* height (Y) */
+    --L: 160px;  /* length/depth (Z) */
+
+    /* Look & feel */
+    --bg: #0b0d10;
+    --panel: #12151a;
+    --ink: #e7ecf2;
+    --muted: #9aa6b2;
+    --accent: #81a1ff;
+    --box-base: #d9dde5; /* base color of the box */
+    --edge: rgba(0,0,0,.14);
+    --shadow: rgba(0,0,0,.25);
+  }
+
+  html,body{
+    height:100%;
+    margin:0;
+    background: radial-gradient(1000px 400px at 70% -10%, #1a1f27 0%, #0b0d10 60%);
+    color:var(--ink);
+    font: 15px/1.4 system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, "Helvetica Neue", Arial, "Noto Sans", "Apple Color Emoji","Segoe UI Emoji";
+  }
+
+  .wrap{
+    max-width: 1100px;
+    margin: 32px auto;
+    padding: 0 16px;
+  }
+
+  .card{
+    background: linear-gradient(180deg, #151a21, #0f1318);
+    border: 1px solid rgba(255,255,255,.06);
+    border-radius: 16px;
+    box-shadow: 0 10px 30px rgba(0,0,0,.35);
+    overflow: clip;
+  }
+
+  .row{
+    display:flex;
+    flex-wrap: wrap;
+    gap:16px;
+    align-items: center;
+  }
+
+  header{
+    padding:20px 20px 8px;
+  }
+
+  header h1{
+    margin:0 0 6px;
+    font-size: 18px;
+    font-weight: 650;
+    letter-spacing:.2px;
+  }
+
+  header p{
+    margin:0;
+    color:var(--muted);
+    font-size: 13px;
+  }
+
+  form{
+    padding: 14px 20px 12px;
+    border-top:1px solid rgba(255,255,255,.06);
+    background: linear-gradient(180deg, rgba(255,255,255,.02), transparent);
+  }
+
+  .field{
+    display:flex; flex-direction:column; gap:6px;
+    min-width: 150px; flex:1 1 150px;
+  }
+
+  label{ color: var(--muted); font-size:12px; letter-spacing:.2px; }
+  input[type=number]{
+    appearance:textfield;
+    padding:10px 12px;
+    border-radius:12px;
+    border:1px solid rgba(255,255,255,.08);
+    background:#0c1015; color:var(--ink);
+    outline:none;
+  }
+  input[type=number]:focus{ border-color: rgba(129,161,255,.7); box-shadow: 0 0 0 4px rgba(129,161,255,.12); }
+
+  .btn{
+    align-self:flex-end;
+    padding:11px 14px;
+    border-radius:12px;
+    border:1px solid rgba(129,161,255,.45);
+    background: linear-gradient(180deg,#8aa7ff,#6f93ff);
+    color:#0a0c12; font-weight:700;
+    cursor:pointer;
+    transition: transform .08s ease;
+  }
+  .btn:active{ transform: translateY(1px); }
+
+  .check{
+    display:flex; align-items:center; gap:10px;
+    color:var(--muted); user-select:none;
+  }
+  .check input{ width:16px; height:16px; }
+
+  .stage{
+    position:relative;
+    height: 520px;
+    border-top:1px solid rgba(255,255,255,.06);
+    background:
+      radial-gradient(60% 40% at 52% 70%, rgba(255,255,255,.03), rgba(255,255,255,0) 70%),
+      linear-gradient(180deg, rgba(255,255,255,.02), transparent 120px);
+    display:grid; place-items:center;
+    overflow:hidden;
+  }
+
+  .floor-shadow{
+    position:absolute; inset:auto 0 34px 0; margin:auto;
+    width: min(calc(var(--W) * 1.4), 420px);
+    height: min(calc(var(--W) * .35), 120px);
+    background: radial-gradient(50% 60% at 50% 50%, rgba(0,0,0,.28), rgba(0,0,0,0) 70%);
+    filter: blur(4px);
+    transform: translateZ(-1000px);
+    pointer-events:none;
+  }
+
+  .scene{
+    width: 720px; max-width: 92vw; height: 420px; max-height: 70vh;
+    perspective: 1100px;
+    perspective-origin: 50% 42%;
+    position:relative;
+  }
+
+  .box{
+    position:absolute; inset:0; margin:auto;
+    width:0; height:0;
+    transform-style: preserve-3d;
+    transform: rotateX(-16deg) rotateY(-24deg);
+    will-change: transform;
+    cursor: grab;
+  }
+  .box.dragging{ cursor:grabbing; }
+
+  .face{
+    position:absolute; left:50%; top:50%;
+    transform-origin:center;
+    border: 1px solid var(--edge);
+    background:
+      linear-gradient(145deg, rgba(255,255,255,.35), rgba(0,0,0,.10)),
+      var(--box-base);
+    background-blend-mode: multiply;
+    backface-visibility: hidden;
+    box-shadow:
+      inset 0 0 0 0.5px rgba(255,255,255,.35),
+      0 20px 35px rgba(0,0,0,.18);
+  }
+
+  /* Size + position of each face using CSS variables */
+  .front  { width:var(--W); height:var(--H); transform: translate(-50%,-50%) translateZ(calc(var(--L)/2));         filter: brightness(1.00) contrast(1.02); }
+  .back   { width:var(--W); height:var(--H); transform: translate(-50%,-50%) rotateY(180deg) translateZ(calc(var(--L)/2)); filter: brightness(.90); }
+  .right  { width:var(--L); height:var(--H); transform: translate(-50%,-50%) rotateY( 90deg) translateZ(calc(var(--W)/2));  filter: brightness(.94); }
+  .left   { width:var(--L); height:var(--H); transform: translate(-50%,-50%) rotateY(-90deg) translateZ(calc(var(--W)/2));  filter: brightness(.88); }
+  .top    { width:var(--W); height:var(--L); transform: translate(-50%,-50%) rotateX( 90deg) translateZ(calc(var(--H)/2));  filter: brightness(1.08); }
+  .bottom { width:var(--W); height:var(--L); transform: translate(-50%,-50%) rotateX(-90deg) translateZ(calc(var(--H)/2));  filter: brightness(.82); }
+
+  /* Optional wireframe mode */
+  .wireframe .face{
+    background: linear-gradient(145deg, rgba(255,255,255,.08), rgba(0,0,0,.15));
+  }
+
+  .hint{
+    position:absolute; right:14px; bottom:12px;
+    color:var(--muted);
+    font-size:12px; opacity:.8;
+    background: rgba(0,0,0,.25);
+    border:1px solid rgba(255,255,255,.06);
+    border-radius:10px; padding:6px 10px;
+    user-select:none;
+  }
+
+  .scale-note{
+    color: var(--muted);
+    font-size: 12px;
+  }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <header>
+        <h1>Minimal Box Generator</h1>
+        <p>Enter dimensions. Drag to rotate. The box auto-scales to fit the view. (Units are arbitrary.)</p>
+      </header>
+
+      <form id="dims">
+        <div class="row">
+          <div class="field">
+            <label for="len">Length (Z)</label>
+            <input id="len" type="number" min="1" step="any" placeholder="e.g., 160" value="160" required />
+          </div>
+          <div class="field">
+            <label for="wid">Width (X)</label>
+            <input id="wid" type="number" min="1" step="any" placeholder="e.g., 200" value="200" required />
+          </div>
+          <div class="field">
+            <label for="hei">Height (Y)</label>
+            <input id="hei" type="number" min="1" step="any" placeholder="e.g., 120" value="120" required />
+          </div>
+          <button class="btn" type="submit">Create / Update Box</button>
+
+          <div class="field" style="min-width:220px;flex:2 1 220px">
+            <label class="scale-note" id="scaleNote">Scale: auto</label>
+            <div class="check" style="margin-top:8px">
+              <input id="wire" type="checkbox" />
+              <label for="wire">Wireframe surface</label>
+            </div>
+          </div>
+        </div>
+      </form>
+
+      <div class="stage">
+        <div class="scene" id="scene">
+          <div class="box" id="box" aria-label="3D box" role="img">
+            <div class="face front"></div>
+            <div class="face back"></div>
+            <div class="face right"></div>
+            <div class="face left"></div>
+            <div class="face top"></div>
+            <div class="face bottom"></div>
+          </div>
+          <div class="floor-shadow"></div>
+        </div>
+        <div class="hint">💡 Tip: drag to rotate • ⬆⬇⬅➡ arrows fine-tune</div>
+      </div>
+    </div>
+  </div>
+
+<script>
+(function(){
+  const root = document.documentElement;
+  const form = document.getElementById('dims');
+  const lenEl = document.getElementById('len');
+  const widEl = document.getElementById('wid');
+  const heiEl = document.getElementById('hei');
+  const box = document.getElementById('box');
+  const scene = document.getElementById('scene');
+  const scaleNote = document.getElementById('scaleNote');
+  const wire = document.getElementById('wire');
+
+  // Rotation state
+  let yaw = -24;   // around Y (left/right drag)
+  let pitch = -16; // around X (up/down drag)
+  let dragging = false;
+  let lastX = 0, lastY = 0;
+
+  function clamp(v, lo, hi){ return Math.max(lo, Math.min(hi, v)); }
+
+  function setRotation(){
+    box.style.transform = `rotateX(${pitch}deg) rotateY(${yaw}deg)`;
+  }
+
+  function updateBoxFromInputs(){
+    const L = parseFloat(lenEl.value);
+    const W = parseFloat(widEl.value);
+    const H = parseFloat(heiEl.value);
+
+    if([L,W,H].some(x => !isFinite(x) || x <= 0)){
+      alert("Please enter positive numbers for length, width and height.");
+      return;
+    }
+
+    // Auto-scale so the largest dimension maps to ~260 px (fits viewport)
+    const maxDim = Math.max(L, W, H);
+    const TARGET = 260; // px
+    const k = TARGET / maxDim;
+
+    root.style.setProperty('--L', (L * k).toFixed(2) + 'px');
+    root.style.setProperty('--W', (W * k).toFixed(2) + 'px');
+    root.style.setProperty('--H', (H * k).toFixed(2) + 'px');
+
+    // Show scale note (so user understands it's proportional)
+    const scaleRounded = (k).toFixed(3).replace(/0+$/,'').replace(/\.$/,'');
+    scaleNote.textContent = `Scale: 1 unit = ${scaleRounded}px (largest dimension ≈ ${TARGET}px)`;
+  }
+
+  // Form submit or Enter key updates the box
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    updateBoxFromInputs();
+  });
+
+  // Also update live on blur (optional UX nicety)
+  [lenEl, widEl, heiEl].forEach(el => el.addEventListener('change', updateBoxFromInputs));
+
+  // Wireframe toggle
+  wire.addEventListener('change', () => {
+    scene.classList.toggle('wireframe', wire.checked);
+  });
+
+  // Pointer-based rotation
+  const dragSensitivity = 0.35; // degrees per px
+  function onDown(e){
+    dragging = true;
+    box.classList.add('dragging');
+    lastX = (e.touches ? e.touches[0].clientX : e.clientX);
+    lastY = (e.touches ? e.touches[0].clientY : e.clientY);
+  }
+  function onMove(e){
+    if(!dragging) return;
+    const x = (e.touches ? e.touches[0].clientX : e.clientX);
+    const y = (e.touches ? e.touches[0].clientY : e.clientY);
+    const dx = x - lastX;
+    const dy = y - lastY;
+    lastX = x; lastY = y;
+
+    yaw += dx * dragSensitivity;
+    pitch += dy * -dragSensitivity; // invert so dragging up tilts box up
+    pitch = clamp(pitch, -85, 85);
+    setRotation();
+  }
+  function onUp(){
+    dragging = false;
+    box.classList.remove('dragging');
+  }
+
+  box.addEventListener('mousedown', onDown);
+  window.addEventListener('mousemove', onMove);
+  window.addEventListener('mouseup', onUp);
+  box.addEventListener('touchstart', onDown, {passive:true});
+  window.addEventListener('touchmove', onMove, {passive:true});
+  window.addEventListener('touchend', onUp);
+
+  // Keyboard fine-tune
+  window.addEventListener('keydown', (e) => {
+    const step = (e.shiftKey ? 5 : 2.2);
+    if(e.key === 'ArrowLeft'){ yaw -= step; setRotation(); }
+    else if(e.key === 'ArrowRight'){ yaw += step; setRotation(); }
+    else if(e.key === 'ArrowUp'){ pitch = clamp(pitch - step, -85, 85); setRotation(); }
+    else if(e.key === 'ArrowDown'){ pitch = clamp(pitch + step, -85, 85); setRotation(); }
+  });
+
+  // Initialize with defaults
+  updateBoxFromInputs();
+  setRotation();
+})();
+</script>
+</body>
+</html>
